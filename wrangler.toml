@@ -1,0 +1,17 @@
+name = "cms-plugin-publish-ipfs"
+main = "src/index.ts"
+compatibility_date = "2024-09-23"
+
+# Maps page uuid → pinned CID so un-publish can unpin the right object.
+# Create with: wrangler kv namespace create PIN_INDEX
+[[kv_namespaces]]
+binding = "PIN_INDEX"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+[vars]
+# Gateway host used in logs to print a clickable URL for each pin.
+IPFS_GATEWAY = "ipfs.io"
+
+# Secrets — set via:
+#   wrangler secret put PLUGIN_SECRET   # same value as the CMS PLUGIN_SECRET
+#   wrangler secret put PINATA_JWT     # Pinata API key (JWT), pinning scope
