@@ -36,6 +36,7 @@ const MANIFEST = {
   id: 'publish-ipfs',
   name: 'IPFS Publisher',
   version: '1.0.0',
+  autoTenant: true,
   publishTarget: true,
 };
 
