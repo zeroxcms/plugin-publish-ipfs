@@ -15,8 +15,10 @@
 // in the editor as a failed publish target.
 // ============================================================
 
+import { requirePluginSecret } from '@lionrockjs/worker-cms-plugin';
+
 interface PluginEnv {
-  /** Shared secret the CMS forwards on every call (set via `wrangler secret put`). */
+  /** This plugin's dedicated secret, configured in the CMS plugin record. */
   PLUGIN_SECRET?: string;
   /** Pinata API JWT (set via `wrangler secret put PINATA_JWT`). */
   PINATA_JWT?: string;
@@ -36,7 +38,7 @@ const MANIFEST = {
   id: 'publish-ipfs',
   name: 'IPFS Publisher',
   version: '1.0.0',
-  autoTenant: true,
+  trustLevel: 'server-only',
   publishTarget: true,
 };
 
@@ -84,10 +86,11 @@ export default {
       return new Response('not found', { status: 404 });
     }
 
-    // Publish endpoints are CMS-only: require the shared secret.
-    if (!env.PLUGIN_SECRET || request.headers.get('x-plugin-secret') !== env.PLUGIN_SECRET) {
-      return new Response('forbidden', { status: 403 });
-    }
+    if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
+
+    // Publish endpoints are CMS-only: require this plugin's dedicated secret.
+    const forbidden = requirePluginSecret(request, env.PLUGIN_SECRET);
+    if (forbidden) return forbidden;
     if (!env.PINATA_JWT) {
       return new Response('PINATA_JWT is not configured', { status: 500 });
     }
