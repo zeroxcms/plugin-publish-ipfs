@@ -23,7 +23,9 @@ type PinataCall =
 const realFetch = globalThis.fetch;
 let calls: PinataCall[];
 
-beforeEach(() => {
+beforeEach(async () => {
+  // KV is shared by every test in this file, so forget the last test's pin.
+  await env.PIN_INDEX.delete(PAGE_UUID);
   calls = [];
   let nextCid = 0;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
