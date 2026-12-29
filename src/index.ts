@@ -16,9 +16,12 @@
 // ============================================================
 
 import { requirePluginSecret } from '@lionrockjs/worker-cms-plugin';
+import { guardPageRevision } from './revisions';
 
 interface PluginEnv {
   /** This plugin's dedicated secret, configured in the CMS plugin record. */
+  CMS_REPLAY?: DurableObjectNamespace;
+  PUBLISH_REVISIONS?: DurableObjectNamespace;
   PLUGIN_SECRET?: string;
   /** Pinata API JWT (set via `wrangler secret put PINATA_JWT`). */
   PINATA_JWT?: string;
@@ -38,8 +41,12 @@ const MANIFEST = {
   id: 'publish-ipfs',
   name: 'IPFS Publisher',
   version: '1.0.0',
+  protocolVersion: 1,
+  protocolDraft: 1,
   trustLevel: 'server-only',
   publishTarget: true,
+  pageRevisions: true,
+  staleRevisionErrors: true,
 };
 
 const PINATA_API = 'https://api.pinata.cloud';
@@ -89,19 +96,32 @@ export default {
     if (request.method !== 'POST') return new Response('method not allowed', { status: 405 });
 
     // Publish endpoints are CMS-only: require this plugin's dedicated secret.
-    const forbidden = requirePluginSecret(request, env.PLUGIN_SECRET);
+    const forbidden = await requirePluginSecret(request, env.PLUGIN_SECRET, env);
     if (forbidden) return forbidden;
     if (!env.PINATA_JWT) {
       return new Response('PINATA_JWT is not configured', { status: 500 });
     }
 
+    const tenant = (request.headers.get('x-cms-tenant') ?? '').trim();
+
     if (path === '/__plugin/publish/page') {
-      const snapshot = (await request.json()) as PublishSnapshot;
-      const uuid = snapshot.page.uuid;
+      const rawBody = await request.text();
+      const snapshot = JSON.parse(rawBody) as PublishSnapshot;
+      const uuid = snapshot.page?.uuid ?? '';
+      const decision = await guardPageRevision({
+        request,
+        rawBody,
+        route: 'page',
+        uuid,
+        tenant,
+        store: env.PUBLISH_REVISIONS,
+      });
+      if (decision.kind === 'response') return decision.response;
 
       const cid = await pinJson(env, `cms-page-${uuid}`, snapshot);
       const previous = await env.PIN_INDEX.get(uuid);
       await env.PIN_INDEX.put(uuid, cid);
+      await decision.commit();
 
       // Drop the superseded pin; best effort — the new pin is already live.
       if (previous && previous !== cid) {
@@ -114,13 +134,25 @@ export default {
     }
 
     if (path === '/__plugin/publish/remove') {
-      const { uuid } = (await request.json()) as { uuid: string };
+      const rawBody = await request.text();
+      const { uuid = '' } = JSON.parse(rawBody) as { uuid?: string };
+      const decision = await guardPageRevision({
+        request,
+        rawBody,
+        route: 'remove',
+        uuid,
+        tenant,
+        store: env.PUBLISH_REVISIONS,
+      });
+      if (decision.kind === 'response') return decision.response;
+
       const cid = await env.PIN_INDEX.get(uuid);
       if (cid) {
         await unpin(env, cid);
         await env.PIN_INDEX.delete(uuid);
         console.log(`[publish-ipfs] unpinned ${uuid} (${cid})`);
       }
+      await decision.commit();
       return new Response('ok');
     }
 
@@ -129,3 +161,6 @@ export default {
     return new Response('not found', { status: 404 });
   },
 };
+
+export { CmsReplay } from '@lionrockjs/worker-cms-plugin';
+export { PublishRevisions } from './revisions';
